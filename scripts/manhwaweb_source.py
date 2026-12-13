@@ -125,17 +125,31 @@ def _status(value):
     )
 
 
+def _alt_titles(raw, primary):
+    out = []
+    seen = {primary.strip().lower()} if primary else set()
+    for field in ("name_esp", "the_real_name", "name_raw"):
+        text = str(raw.get(field) or "").strip()
+        low = text.lower()
+        if text and low not in seen:
+            seen.add(low)
+            out.append(text)
+    return out
+
+
 def map_item(raw):
     """One library/search row -> the chain's list item."""
+    title = raw.get("name_esp") or raw.get("the_real_name") or raw.get("name_raw") or ""
     return {
         "id": raw.get("real_id") or raw.get("_id", ""),
-        "title": raw.get("name_esp") or raw.get("the_real_name") or raw.get("name_raw") or "",
+        "title": title,
         "image": proxy_url(raw.get("_imagen", "")),
         "status": _status(raw.get("_status")),
         "type": "Manhwa" if str(raw.get("_tipo", "")).lower() == "manhwa" else str(raw.get("_tipo", "")).capitalize(),
         "chapter": str(raw.get("_numero_cap") or ""),
         "tags": [v for pair in (raw.get("_categoris") or []) if isinstance(pair, dict) for v in pair.values()
                  if isinstance(v, str)],
+        "altTitles": _alt_titles(raw, title),
     }
 
 

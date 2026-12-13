@@ -6,6 +6,7 @@ without the network. Run: python3 -m unittest discover -s tests -p "test_*.py"
 
 import os
 import sys
+import tempfile
 import time
 import unittest
 
@@ -298,6 +299,9 @@ class SearchAllSourcesTest(unittest.TestCase):
             "Empece a salir con la amiga de mi hermana"]
 
     def setUp(self):
+        self._tmp_state = tempfile.TemporaryDirectory()
+        self._old_xdg = os.environ.get("XDG_STATE_HOME")
+        os.environ["XDG_STATE_HOME"] = self._tmp_state.name
         self._old_env = os.environ.get("QS_CONTENT_LANG")
         os.environ["QS_CONTENT_LANG"] = "es"
         self._old_modules = manga_chain._MODULES
@@ -315,6 +319,11 @@ class SearchAllSourcesTest(unittest.TestCase):
             os.environ.pop("QS_CONTENT_LANG", None)
         else:
             os.environ["QS_CONTENT_LANG"] = self._old_env
+        if self._old_xdg is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = self._old_xdg
+        self._tmp_state.cleanup()
 
     def set_sources(self, **by_name):
         base = {name: TitledSource() for name in
@@ -431,6 +440,84 @@ class SearchAllSourcesTest(unittest.TestCase):
         for name, source in sources.items():
             self.assertEqual(source.calls[0]["mtype"], "Manhwa", name)
             self.assertEqual(source.calls[0]["sort"], "Popularity", name)
+
+    def test_alias_pass_finds_higher_chapter_entry_on_empty_source(self):
+        class QueryAwareSource:
+            def __init__(self, by_query):
+                self.by_query = by_query
+                self.calls = []
+
+            def search(self, query, mtype=None, offset=0, sort="Best Match"):
+                self.calls.append(query)
+                return self.by_query.get(query, {"results": [], "hasMore": False})
+
+        zonatmo = QueryAwareSource({
+            "Tienda del Placer": {
+                "results": [{
+                    "id": "tienda-del-placer",
+                    "title": "Tienda del Placer",
+                    "chapter": "136",
+                    "altTitles": ["The Hole is Open", "Glory Hole"],
+                }],
+                "hasMore": False,
+            },
+        })
+        manhwaweb = QueryAwareSource({
+            "Glory Hole": {
+                "results": [{
+                    "id": "glory_hole_1",
+                    "title": "La Tienda del Placer",
+                    "chapter": "151.5",
+                }],
+                "hasMore": True,  # must NOT leak into Pass 1 paging
+            },
+        })
+        self.set_sources(zonatmo=zonatmo, manhwaweb=manhwaweb)
+        result = manga_chain.search("Tienda del Placer", merge=True)
+
+        # Pass 2 never re-queries zonatmo (already answered), only empty sources.
+        self.assertEqual(zonatmo.calls, ["Tienda del Placer"])
+        self.assertIn("Glory Hole", manhwaweb.calls)
+        self.assertEqual(len(result["results"]), 1)
+        top = result["results"][0]
+        self.assertEqual(top["id"], "manhwaweb:glory_hole_1")
+        self.assertEqual(top["chapter"], "151.5")
+        # Internal altTitles must be stripped from public output.
+        self.assertNotIn("altTitles", top)
+        # Paging stays derived from Pass 1 only.
+        self.assertFalse(result["hasMore"])
+        self.assertEqual(result["nextOffset"], 1)
+
+    def test_offset_nonzero_and_browse_skip_alias_pass(self):
+        class QueryAwareSource:
+            def __init__(self, by_query):
+                self.by_query = by_query
+                self.calls = []
+
+            def search(self, query, mtype=None, offset=0, sort="Best Match"):
+                self.calls.append(query)
+                return self.by_query.get(query, {"results": [], "hasMore": False})
+
+        zonatmo = QueryAwareSource({
+            "Tienda del Placer": {
+                "results": [{
+                    "id": "tienda-del-placer",
+                    "title": "Tienda del Placer",
+                    "chapter": "136",
+                    "altTitles": ["Glory Hole"],
+                }],
+                "hasMore": False,
+            },
+        })
+        manhwaweb = QueryAwareSource({})
+        self.set_sources(zonatmo=zonatmo, manhwaweb=manhwaweb)
+
+        manga_chain.search("Tienda del Placer", offset=20, merge=True)
+        self.assertEqual(manhwaweb.calls, ["Tienda del Placer"])
+
+        manhwaweb.calls.clear()
+        manga_chain.search("Tienda del Placer", offset=0, merge=False)
+        self.assertEqual(manhwaweb.calls, [])
 
 
 if __name__ == "__main__":

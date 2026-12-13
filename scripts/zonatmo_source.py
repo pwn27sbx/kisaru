@@ -172,10 +172,31 @@ def _cover(item):
     return f"{UPLOADS}{cover}" if cover else ""
 
 
+def _alt_titles(item, primary):
+    out = []
+    seen = {primary.strip().lower()} if primary else set()
+    candidates = list(item.get("alt_titles") or [])
+    if item.get("subtitle"):
+        candidates.append(item["subtitle"])
+    for syn in item.get("synonyms") or []:
+        if isinstance(syn, dict) and syn.get("text"):
+            candidates.append(syn["text"])
+        elif isinstance(syn, str):
+            candidates.append(syn)
+    for raw in candidates:
+        text = str(raw or "").strip()
+        low = text.lower()
+        if text and low not in seen:
+            seen.add(low)
+            out.append(text)
+    return out
+
+
 def _list_item(item):
+    title = item.get("title", "")
     return {
         "id": item.get("slug", ""),
-        "title": item.get("title", ""),
+        "title": title,
         "image": proxy_url(_cover(item)),
         "status": _name(_STATUS, item.get("status")),
         "year": _name(_YEAR, item.get("years")),
@@ -183,6 +204,7 @@ def _list_item(item):
         "chapter": str(item.get("total_chapters") or ""),
         "updatedAt": item.get("updated_at", ""),
         "tags": _tags(item),
+        "altTitles": _alt_titles(item, title),
     }
 
 

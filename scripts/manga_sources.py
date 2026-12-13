@@ -165,11 +165,28 @@ def _capitalize(value):
     return text[:1].upper() + text[1:]
 
 
+def _alt_titles(attributes, primary):
+    out = []
+    seen = {primary.strip().lower()} if primary else set()
+    dicts = [attributes.get("title") or {}] + list(attributes.get("altTitles") or [])
+    for entry in dicts:
+        if not isinstance(entry, dict):
+            continue
+        for value in entry.values():
+            text = str(value or "").strip()
+            low = text.lower()
+            if text and low not in seen:
+                seen.add(low)
+                out.append(text)
+    return out
+
+
 def _list_item(manga):
     attributes = manga.get("attributes", {})
+    title = _pick_title(attributes)
     return {
         "id": manga.get("id", ""),
-        "title": _pick_title(attributes),
+        "title": title,
         "image": proxy_url(_cover_url(manga)),
         "status": _capitalize(attributes.get("status")),
         "year": str(attributes.get("year") or ""),
@@ -177,6 +194,7 @@ def _list_item(manga):
         "chapter": str(attributes.get("lastChapter") or ""),
         "updatedAt": attributes.get("updatedAt", ""),
         "tags": _tags(attributes),
+        "altTitles": _alt_titles(attributes, title),
     }
 
 

@@ -36,6 +36,7 @@ import inmanga_source
 import mangafire_source
 import manga_sources
 import search_merge
+import title_aliases
 import titles
 import manhwaweb_source
 import zonatmo_org_source
@@ -48,6 +49,7 @@ NO_SPANISH_MESSAGE = "Sin capítulos en español"
 # domain or a slow mirror is skipped instead of holding the page. Overridable
 # because a slow network may need more than the default (6 s).
 SEARCH_SOURCE_TIMEOUT = 6.0
+ALIAS_SEARCH_TIMEOUT = 3.0
 
 
 def _search_timeout():
@@ -58,6 +60,16 @@ def _search_timeout():
         except ValueError:
             pass
     return SEARCH_SOURCE_TIMEOUT
+
+
+def _alias_timeout():
+    raw = os.environ.get("QS_MANGA_ALIAS_TIMEOUT", "").strip()
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return ALIAS_SEARCH_TIMEOUT
 
 
 _MODULES = {
@@ -113,7 +125,9 @@ def split_id(prefixed):
 
 
 def _prefix_item(name, item):
-    return {**item, "id": f"{name}:{item.get('id', '')}"}
+    cleaned = {k: v for k, v in item.items() if k != "altTitles"}
+    cleaned["id"] = f"{name}:{item.get('id', '')}"
+    return cleaned
 
 
 def _prefix_list(name, items):
@@ -233,6 +247,51 @@ def _search_first(query, mtype=None, offset=0, sort="Best Match"):
     return {"results": [], "hasMore": False, "nextOffset": offset}
 
 
+def _search_alias_pass(empty_sources, aliases, mtype, sort):
+    """Query `empty_sources` with each alias in parallel under one deadline.
+
+    Results are keyed by `(source, alias)` so multiple aliases for the same
+    source never overwrite each other.
+    """
+    results = {}
+    workers = []
+
+    def _run_one(source, alias):
+        module = _MODULES.get(source)
+        if module is None:
+            return
+        results[(source, alias)] = _try(
+            lambda: module.search(alias, mtype, 0, sort),
+            None,
+            source=source,
+            op="search",
+        )
+
+    for source in empty_sources:
+        if _MODULES.get(source) is None:
+            continue
+        for alias in aliases:
+            worker = threading.Thread(
+                target=_run_one,
+                name=f"search-alias-{source}",
+                daemon=True,
+                args=(source, alias),
+            )
+            worker.start()
+            workers.append((source, alias, worker))
+
+    deadline = time.monotonic() + _alias_timeout()
+    for source, alias, worker in workers:
+        worker.join(max(0.0, deadline - time.monotonic()))
+        if worker.is_alive():
+            _report(TimeoutError("alias search timed out"), source, "search")
+    return [
+        (source, results[(source, alias)])
+        for source, alias, _worker in workers
+        if (source, alias) in results
+    ]
+
+
 def search(query, mtype=None, offset=0, sort="Best Match", merge=False):
     """Search EVERY active source and return one merged, ranked page.
 
@@ -256,7 +315,19 @@ def search(query, mtype=None, offset=0, sort="Best Match", merge=False):
         return _search_first(query, mtype, offset, sort)
     offset = max(0, int(offset or 0))
     answers = _search_answers(active_chain(), query, mtype, offset, sort)
-    merged = search_merge.merge(answers, query)
+    all_answers = list(answers)
+    aliases = ()
+    if offset == 0 and len(search_merge.fold(query)) >= 3:
+        empty_sources = [
+            name for name, page in answers
+            if isinstance(page, dict) and not (page.get("results") or [])
+        ]
+        if empty_sources:
+            resolved = title_aliases.resolve(query, answers)
+            if resolved:
+                aliases = tuple(resolved)
+                all_answers.extend(_search_alias_pass(empty_sources, resolved, mtype, sort))
+    merged = search_merge.merge(all_answers, query, alias_queries=aliases, paging_answers=answers)
     results = [_prefix_item(source, item) for source, item in merged["items"]]
     window = merged["window"]
     return {

@@ -110,7 +110,7 @@ def score(query, title):
     return max(1, round(PARTIAL_BASE * shared / len(wanted_words)))
 
 
-def merge(answers, query):
+def merge(answers, query, alias_queries=(), paging_answers=None):
     """Dedupe and rank the answers of every source.
 
     `answers` is an ordered list of `(source_name, page)` pairs, in chain order,
@@ -121,6 +121,10 @@ def merge(answers, query):
     the entry with the higher known chapter number, falling back to earlier
     source order on ties or missing chapter data. Within the same relevance
     tier, higher known chapter ranks first, then source order.
+
+    When `paging_answers` is provided (e.g. Pass 1 answers before alias
+    expansion), `window` and `hasMore` are computed strictly from it so Pass 2
+    alias hits never corrupt paging offsets.
     """
     chain_position = {}
     for index, (source, _page) in enumerate(answers):
@@ -131,12 +135,18 @@ def merge(answers, query):
     window = 0
     has_more = False
 
-    for source, page in answers:
+    paging_source = answers if paging_answers is None else paging_answers
+    for _source, page in paging_source:
         if not page:
             continue
         results = page.get("results") or []
         window = max(window, len(results))
         has_more = has_more or bool(page.get("hasMore"))
+
+    for source, page in answers:
+        if not page:
+            continue
+        results = page.get("results") or []
         for index, item in enumerate(results):
             title = item.get("title", "")
             key = strip_leading_article(fold(title))
@@ -149,11 +159,20 @@ def merge(answers, query):
                 by_key[key] = len(rows)
             rows.append((source, item, index))
 
+    aliases = tuple(alias_queries or ())
+
+    def _effective_score(title):
+        direct = score(query, title)
+        if not aliases:
+            return direct
+        via_alias = max((score(a, title) for a in aliases), default=0)
+        return max(direct, max(0, via_alias - 10))
+
     def _sort_key(row):
         source, item, index = row
         ch = chapter_num(item)
         return (
-            -score(query, item.get("title", "")),
+            -_effective_score(item.get("title", "")),
             -(ch if ch is not None else -1.0),
             chain_position[source],
             index,
