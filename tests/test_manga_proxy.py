@@ -75,7 +75,8 @@ class ImageRefererTest(unittest.TestCase):
     def test_mangafire_lookalikes_get_no_referer(self):
         for url in ("https://evil-mfcdn1.xyz/x.jpg",
                     "https://mfcdn1.xyz.evil.example/x.jpg",
-                    "https://static.mfcdn.nl/x.jpg"):
+                    "https://static.mfcdn.nl/x.jpg",
+                    "https://s.mfcdn.nl/images/poster/x.webp"):
             self.assertNotIn("Referer", manga_server.image_headers(url), url)
 
 
@@ -476,6 +477,7 @@ class ImageHostAllowlistTest(unittest.TestCase):
                 "https://assets.intomanga.com/x.jpg",
                 "https://cdn1.intomanga.com/i/m/uuid/c/ch/o/1.jpg",
                 "https://static.mfcdn.nl/mf/x/h/p.jpg",
+                "https://s.mfcdn.nl/images/poster/9/af/x@300.webp",
                 "https://cdn.jkdesa.com/assets/images/animes/image/x.jpg",
                 "https://temp.compsci88.com/cover/small/x.jpg",
                 "https://uploads.mangadex.org/covers/x.jpg",
@@ -498,6 +500,7 @@ class ImageHostAllowlistTest(unittest.TestCase):
                     "https://notmangadex.network.evil.example/x.jpg",
                     "https://evil-mfcdn1.xyz/x.jpg",
                     "https://mfcdn1.xyz.evil.example/x.jpg",
+                    "https://s.mfcdn.nl.evil.example/x.webp",
                     "http://127.0.0.1/x.jpg",
                     ""):
             self.assertFalse(manga_server.image_host_allowed(url), url)

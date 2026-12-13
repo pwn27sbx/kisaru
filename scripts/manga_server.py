@@ -196,7 +196,7 @@ def is_mangafire_cdn(host):
 
     The site rotates the number in the `mfcdnN` label per chapter, so a fixed
     host or a single suffix misses half the catalogue; the covers
-    (static.mfcdn.nl) need no referer and must not match here.
+    (static.mfcdn.nl, s.mfcdn.nl) need no referer and must not match here.
     """
     labels = (host or "").lower().split(".")
     if len(labels) < 3 or labels[-1] != "xyz":
@@ -217,7 +217,7 @@ IMAGE_HOSTS = frozenset({
     # MangaDex; pages come from the at-home nodes, matched by suffix below
     "uploads.mangadex.org",
     # MangaFire's covers; the reader hosts are matched by is_mangafire_cdn()
-    "static.mfcdn.nl",
+    "static.mfcdn.nl", "s.mfcdn.nl",
     # ZonaTMO
     "cdn.zonatmo.to", "storage.zonatmo.org", "storage2.zonatmo.org",
     "zonatmo.org", "zonatmo.net",

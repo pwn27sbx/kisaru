@@ -55,7 +55,7 @@ MANGAFIRE_REFERER = "https://mangafire.to/"
 def is_mangafire_cdn(host):
     """True for mangafire's reader CDN hosts (pw6.mfcdn1.xyz, pw6.mfcdn2.xyz, …).
 
-    The `mfcdnN` number rotates per chapter; its covers (static.mfcdn.nl) need
+    The `mfcdnN` number rotates per chapter; its covers (static.mfcdn.nl, s.mfcdn.nl) need
     no referer and must not match.
     """
     labels = (host or "").lower().split(".")
