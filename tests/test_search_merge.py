@@ -132,5 +132,97 @@ class MergeTest(unittest.TestCase):
         self.assertTrue(search_merge.merge(answers, "x")["hasMore"])
 
 
+class ChapterFreshnessAndArticlesTest(unittest.TestCase):
+    def _page(self, entries, has_more=False):
+        return {
+            "results": [
+                {"id": f"id-{i}", "title": title, "chapter": ch}
+                for i, (title, ch) in enumerate(entries)
+            ],
+            "hasMore": has_more,
+        }
+
+    def test_leading_article_scores_as_exact(self):
+        self.assertEqual(
+            search_merge.score("Tienda del Placer", "La Tienda del Placer"),
+            search_merge.EXACT,
+        )
+        self.assertEqual(
+            search_merge.score("La Tienda del Placer", "Tienda del Placer"),
+            search_merge.EXACT,
+        )
+        self.assertEqual(
+            search_merge.score("The Beginning After the End", "Beginning After the End"),
+            search_merge.EXACT,
+        )
+        # A bare article does not vanish into an empty string.
+        self.assertEqual(search_merge.score("La", "La"), search_merge.EXACT)
+        self.assertNotEqual(search_merge.score("La", "El"), search_merge.EXACT)
+
+    def test_dedupe_prefers_higher_chapter_even_from_later_source(self):
+        answers = [
+            ("zonatmo", self._page([("Tienda del Placer", "136.00")])),
+            ("manhwaweb", self._page([("La Tienda del Placer", "151.5")])),
+        ]
+        merged = search_merge.merge(answers, "Tienda del Placer")
+        self.assertEqual(len(merged["items"]), 1)
+        source, item = merged["items"][0]
+        self.assertEqual(source, "manhwaweb")
+        self.assertEqual(item["chapter"], "151.5")
+
+    def test_dedupe_equal_chapter_keeps_earlier_source(self):
+        answers = [
+            ("zonatmo", self._page([("Desborde de Agua", "105")])),
+            ("manhwaweb", self._page([("Desborde de Agua", "105")])),
+        ]
+        merged = search_merge.merge(answers, "Desborde de Agua")
+        self.assertEqual(len(merged["items"]), 1)
+        self.assertEqual(merged["items"][0][0], "zonatmo")
+
+    def test_dedupe_known_chapter_beats_missing_chapter(self):
+        answers = [
+            ("zonatmo_org", self._page([("Desborde de Agua", "")])),
+            ("manhwaweb", self._page([("Desborde de Agua", "105")])),
+        ]
+        merged = search_merge.merge(answers, "Desborde de Agua")
+        self.assertEqual(len(merged["items"]), 1)
+        self.assertEqual(merged["items"][0][0], "manhwaweb")
+
+    def test_same_tier_ranks_higher_chapter_first_without_beating_higher_tier(self):
+        answers = [
+            ("zonatmo", self._page([
+                ("Solo Leveling", "10"),
+                ("Solo Leveling: Side Story", "50"),
+                ("Unrelated Leveling", "999"),
+            ])),
+            ("manhwaweb", self._page([
+                ("Solo Leveling: Ragnarok", "200"),
+            ])),
+        ]
+        merged = search_merge.merge(answers, "Solo Leveling")
+        titles = [item["title"] for _, item in merged["items"]]
+        # EXACT ("Solo Leveling", Ch. 10) stays above PREFIX ("Ragnarok", Ch. 200),
+        # and within PREFIX, Ch. 200 beats Ch. 50; PARTIAL (Ch. 999) stays last.
+        self.assertEqual(titles, [
+            "Solo Leveling",
+            "Solo Leveling: Ragnarok",
+            "Solo Leveling: Side Story",
+            "Unrelated Leveling",
+        ])
+
+    def test_edition_variants_stay_apart_even_with_leading_article(self):
+        answers = [
+            ("manhwaweb", self._page([
+                ("Las Amigas de mi Madrastra", "147"),
+                ("Las Amigas de mi Madrastra sin Censura", "68"),
+            ])),
+        ]
+        merged = search_merge.merge(answers, "Amigas de mi Madrastra")
+        self.assertEqual(
+            [item["title"] for _, item in merged["items"]],
+            ["Las Amigas de mi Madrastra", "Las Amigas de mi Madrastra sin Censura"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

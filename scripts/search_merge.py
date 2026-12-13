@@ -36,11 +36,52 @@ ALL_WORDS = 600     # every word typed appears somewhere in the title
 PARTIAL_BASE = 500  # partial word overlap, scaled by coverage
 
 
+# Leading Spanish/English articles ignored when equating titles ("Tienda del
+# Placer" == "La Tienda del Placer"), only when at least one word follows.
+_LEADING_ARTICLES = frozenset({"el", "la", "los", "las", "the"})
+_CHAPTER_RE = re.compile(r"\d+(?:\.\d+)?")
+
+
 def fold(text):
     """Lowercase, accent-free, punctuation-free form used for every comparison."""
     decomposed = unicodedata.normalize("NFKD", str(text or ""))
     plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return re.sub(r"[^a-z0-9]+", " ", plain.lower()).strip()
+
+
+def strip_leading_article(folded):
+    """Drop a single leading ES/EN article when at least one word remains."""
+    parts = folded.split(" ", 1)
+    if len(parts) == 2 and parts[0] in _LEADING_ARTICLES and parts[1]:
+        return parts[1]
+    return folded
+
+
+def chapter_num(item):
+    """Numeric latest chapter from a search item, or None when absent."""
+    raw = item.get("chapter") if isinstance(item, dict) else None
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    match = _CHAPTER_RE.search(str(raw))
+    if not match:
+        return None
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return None
+
+
+def _replaces(incumbent_item, candidate_item):
+    """True when `candidate_item` should replace `incumbent_item` on a duplicate."""
+    inc_ch = chapter_num(incumbent_item)
+    cand_ch = chapter_num(candidate_item)
+    if cand_ch is None:
+        return False
+    if inc_ch is None:
+        return cand_ch > 0
+    return cand_ch > inc_ch
 
 
 def score(query, title):
@@ -49,13 +90,15 @@ def score(query, title):
     candidate = fold(title)
     if not wanted or not candidate:
         return 0
-    if wanted == candidate:
+    wanted_core = strip_leading_article(wanted)
+    candidate_core = strip_leading_article(candidate)
+    if wanted == candidate or (wanted_core and wanted_core == candidate_core):
         return EXACT
     # titles.titles_match already drops harmless edition qualifiers; feed it the
     # folded forms so accent and case never decide a match.
-    if titles.titles_match(wanted, candidate):
+    if titles.titles_match(wanted, candidate) or titles.titles_match(wanted_core, candidate_core):
         return SAME_WORK
-    if candidate.startswith(wanted + " "):
+    if candidate.startswith(wanted + " ") or candidate_core.startswith(wanted_core + " "):
         return PREFIX
     if (" " + wanted + " ") in (" " + candidate + " "):
         return CONTAINS
@@ -74,14 +117,16 @@ def merge(answers, query):
     where `page` is a source's search answer (or None when it answered nothing).
     Returns `{"items": [(source_name, item)], "hasMore": bool, "window": int}`.
 
-    The order of `answers` is the tie-breaker: two equally ranked titles keep the
-    source order, and a duplicate keeps the entry from the earlier source.
+    Duplicates (same folded title after stripping a leading ES/EN article) keep
+    the entry with the higher known chapter number, falling back to earlier
+    source order on ties or missing chapter data. Within the same relevance
+    tier, higher known chapter ranks first, then source order.
     """
     chain_position = {}
     for index, (source, _page) in enumerate(answers):
         chain_position.setdefault(source, index)
 
-    seen = set()
+    by_key = {}
     rows = []
     window = 0
     has_more = False
@@ -94,18 +139,27 @@ def merge(answers, query):
         has_more = has_more or bool(page.get("hasMore"))
         for index, item in enumerate(results):
             title = item.get("title", "")
-            key = fold(title)
+            key = strip_leading_article(fold(title))
             if key:
-                if key in seen:
+                pos = by_key.get(key)
+                if pos is not None:
+                    if _replaces(rows[pos][1], item):
+                        rows[pos] = (source, item, index)
                     continue
-                seen.add(key)
+                by_key[key] = len(rows)
             rows.append((source, item, index))
 
-    rows.sort(key=lambda row: (
-        -score(query, row[1].get("title", "")),
-        chain_position[row[0]],
-        row[2],
-    ))
+    def _sort_key(row):
+        source, item, index = row
+        ch = chapter_num(item)
+        return (
+            -score(query, item.get("title", "")),
+            -(ch if ch is not None else -1.0),
+            chain_position[source],
+            index,
+        )
+
+    rows.sort(key=_sort_key)
     return {
         "items": [(source, item) for source, item, _index in rows],
         "hasMore": has_more,
