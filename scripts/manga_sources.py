@@ -165,15 +165,18 @@ def _capitalize(value):
     return text[:1].upper() + text[1:]
 
 
+_ALT_TITLE_LANGS = ("es-la", "es", "en", "ja-ro", "ko-ro", "zh-ro")
+
+
 def _alt_titles(attributes, primary):
     out = []
     seen = {primary.strip().lower()} if primary else set()
     dicts = [attributes.get("title") or {}] + list(attributes.get("altTitles") or [])
-    for entry in dicts:
-        if not isinstance(entry, dict):
-            continue
-        for value in entry.values():
-            text = str(value or "").strip()
+    for lang in _ALT_TITLE_LANGS:
+        for entry in dicts:
+            if not isinstance(entry, dict) or lang not in entry:
+                continue
+            text = str(entry.get(lang) or "").strip()
             low = text.lower()
             if text and low not in seen:
                 seen.add(low)

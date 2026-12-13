@@ -4,9 +4,10 @@ Every active source is asked for a search, so the same work is often listed by
 more than one of them and the best match may come from the last source in the
 chain. This module owns the two rules that make the merged page useful:
 
-* **one entry per work** — titles are compared folded (case, accents and
-  punctuation do not count), and the entry kept is the one from the earliest
-  source in the chain;
+* **one entry per work** — titles are compared folded (case, accents,
+  punctuation and a leading ES/EN article do not count), and the entry kept is
+  the one with the higher known chapter count (ties keep the earlier source in
+  the chain);
 * **deliberate variants stay apart** — the dedupe key is the WHOLE title, so
   "Solo Leveling" and "Solo Leveling sin Censura" are two different editions,
   not one entry.

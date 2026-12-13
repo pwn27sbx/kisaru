@@ -13,6 +13,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import manga_chain  # noqa: E402
+import title_aliases  # noqa: E402
 
 
 class FakeSource:
@@ -323,6 +324,7 @@ class SearchAllSourcesTest(unittest.TestCase):
             os.environ.pop("XDG_STATE_HOME", None)
         else:
             os.environ["XDG_STATE_HOME"] = self._old_xdg
+        title_aliases.clear_memory_cache()
         self._tmp_state.cleanup()
 
     def set_sources(self, **by_name):

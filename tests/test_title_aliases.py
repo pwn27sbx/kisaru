@@ -59,6 +59,8 @@ class SourceAltTitlesTest(unittest.TestCase):
             "attributes": {
                 "title": {"en": "Glory Hole"},
                 "altTitles": [
+                    {"tr": "Mavi Kilit"},
+                    {"uz": "Ko'k Zindon"},
                     {"es": "La Tienda del Placer"},
                     {"ko": "구멍가게"},
                     {"en": "The Hole is Open"},
@@ -71,6 +73,8 @@ class SourceAltTitlesTest(unittest.TestCase):
         }
         item = manga_sources._list_item(raw)
         self.assertIn("The Hole is Open", item["altTitles"])
+        self.assertNotIn("Mavi Kilit", item["altTitles"])
+        self.assertNotIn("Ko'k Zindon", item["altTitles"])
 
 
 class TitleAliasesTest(unittest.TestCase):
@@ -97,6 +101,7 @@ class TitleAliasesTest(unittest.TestCase):
                     "altTitles": [
                         "La tienda del placer",      # article-equivalent to query -> drop
                         "구멍가게, 구멍 열었습니다",    # non-Latin -> drop
+                        "구멍가게 (2024 ver.)",       # mixed Hangul + ASCII -> drop
                         "Hi",                         # too short -> drop
                         "The Hole is Open",           # keep #1
                         "Glory Hole",                 # keep #2
@@ -156,6 +161,18 @@ class TitleAliasesTest(unittest.TestCase):
         with open(cache_file, "w", encoding="utf-8") as fh:
             fh.write("{not valid json")
         self.assertEqual(title_aliases.resolve("Tienda del Placer", []), [])
+
+        # Valid JSON with non-numeric ts (null / string) must not crash read or write
+        title_aliases.clear_memory_cache()
+        with open(cache_file, "w", encoding="utf-8") as fh:
+            json.dump({
+                "tienda del placer": {"aliases": ["Glory Hole"], "ts": None},
+                "other": {"aliases": ["Bad Ts"], "ts": "not-a-number"},
+            }, fh)
+        self.assertEqual(title_aliases.resolve("Tienda del Placer", []), [])
+        # Writing a new valid entry prunes malformed ts entries cleanly without raising
+        answers = [("zonatmo", {"results": [{"title": "Tienda del Placer", "altTitles": ["Glory Hole"]}]})]
+        self.assertEqual(title_aliases.resolve("Tienda del Placer", answers), ["Glory Hole"])
 
 
 if __name__ == "__main__":
